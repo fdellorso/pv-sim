@@ -101,6 +101,16 @@ during Phase 1 (see `docs/roadmap.md`).
 - Motore/architettura: skill locale `pv-sim`; DB: `supabase-postgres-best-practices`.
 - Piani e debug: plugin superpowers globale (`writing-plans`, `systematic-debugging`).
 
+## Review
+
+- Quando una skill superpowers (`requesting-code-review` / `executing-plans`)
+  chiede di dispatchare un code reviewer col template `code-reviewer.md`,
+  dispatchare l'agente **`review`** (definito in `opencode.json`) — **mai un
+  modello a caso**: il modello è pinnato nell'agente (`opencode-go/gpt-6-luna`).
+- Nota harness (OpenCode): il tool `subagent` espone solo `explore`/`general`;
+  si dispatcha quindi con `subagent` + `model: "opencode-go/gpt-6-luna"`
+  esplicito — stessa regola, resa esplicita.
+
 ## Directory Layout
 
 ```
