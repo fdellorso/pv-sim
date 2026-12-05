@@ -14,7 +14,7 @@ import pandas as pd
 from src.engine.battery_model import BatteryParams
 from src.engine.economic_model import EconomicParams, run_economics
 from src.engine.load_model import generate_synthetic_curve, load_curve_from_csv
-from src.engine.pv_model import PVSystemParams, run_pv_model
+from src.engine.pv import PVSystemParams, run_pv_model
 from src.engine.weather import get_weather
 
 DT_HOURS = 0.25

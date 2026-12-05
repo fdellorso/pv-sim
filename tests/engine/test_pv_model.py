@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.engine.pv_model import PVSystemParams, run_pv_model
+from src.engine.pv import PVSystemParams, run_pv_model
 
 DT_HOURS = 0.25
 

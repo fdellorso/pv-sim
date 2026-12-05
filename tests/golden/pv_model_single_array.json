@@ -1,0 +1,20 @@
+{
+  "cases": {
+    "south_6kwp": {
+      "n_points": 96,
+      "series_sum_kw": 116.1132593771377,
+      "annual_kwh": 29.028314844284424,
+      "max_kw": 4.9536,
+      "first_kw": 0.0,
+      "last_kw": 0.0
+    },
+    "west_3kwp": {
+      "n_points": 96,
+      "series_sum_kw": 58.017302583507686,
+      "annual_kwh": 14.504325645876921,
+      "max_kw": 2.5865037472768417,
+      "first_kw": 0.0,
+      "last_kw": 0.0
+    }
+  }
+}

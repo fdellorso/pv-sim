@@ -78,9 +78,7 @@ def test_load_curve_aligns_to_pv_index(tmp_path: Path) -> None:
     )
 
     load = load_curve_from_csv(str(csv_path), "Europe/Rome")
-    pv_index = pd.date_range(
-        "2020-10-24", periods=96 * 3, freq="15min", tz="Europe/Rome"
-    )
+    pv_index = pd.date_range("2020-10-24", periods=96 * 3, freq="15min", tz="Europe/Rome")
     aligned = load.reindex(pv_index, fill_value=0.0)
     pv = pd.Series(1.0, index=pv_index)
     result = run_battery(pv, aligned, BatteryParams(capacity_kwh=0.0))

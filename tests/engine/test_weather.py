@@ -6,6 +6,7 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
+import pvlib.iotools
 import pytest
 
 from src.engine import weather
@@ -26,7 +27,8 @@ def fake_pvgis(monkeypatch) -> pd.DataFrame:
     def _fake_get(lat: float, lon: float) -> tuple[pd.DataFrame, dict]:
         return hourly.copy(), {"meta": {}}
 
-    monkeypatch.setattr(weather, "_fetch_pvgis_tmy", _fake_get)
+    monkeypatch.setattr(pvlib.iotools, "get_pvgis_tmy", _fake_get)
+    weather.clear_weather_cache()
     return hourly
 
 

@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
-from typing import cast
-
 import pandas as pd
-import pvlib.iotools
 
+from src.engine.weather.provider import PvgisTmyProvider, WeatherProvider
 
-@lru_cache(maxsize=32)
-def _fetch_pvgis_tmy(lat: float, lon: float) -> tuple[pd.DataFrame, dict]:
-    """Fetch raw PVGIS TMY data, cached by site coordinates."""
-    return cast(tuple[pd.DataFrame, dict], pvlib.iotools.get_pvgis_tmy(lat, lon))
+__all__ = ["PvgisTmyProvider", "WeatherProvider", "clear_weather_cache", "get_weather"]
+
+_default_provider = PvgisTmyProvider()
 
 
 def get_weather(lat: float, lon: float, tz: str, year: int = 2020) -> pd.DataFrame:
@@ -22,6 +18,9 @@ def get_weather(lat: float, lon: float, tz: str, year: int = 2020) -> pd.DataFra
     hourly values to 15-minute resolution. The returned index is a timezone
     aware ``DatetimeIndex`` spanning the given reference ``year``.
     """
-    data, _ = _fetch_pvgis_tmy(lat, lon)
-    data.index = pd.date_range(start=f"{year}-01-01", periods=len(data), freq="1h", tz=tz)
-    return data.resample("15min").interpolate()
+    return _default_provider.get_weather(lat, lon, tz, year)
+
+
+def clear_weather_cache() -> None:
+    """Drop the default provider's cached PVGIS fetches."""
+    _default_provider.cache_clear()

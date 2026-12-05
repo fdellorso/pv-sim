@@ -18,7 +18,7 @@ from src.engine.battery_model import BatteryParams
 from src.engine.economic_model import EconomicParams, EconomicResult, run_economics
 from src.engine.load_model import generate_synthetic_curve, load_curve_from_csv
 from src.engine.optimizer import ScenarioResult, sweep_capacities
-from src.engine.pv_model import PVSystemParams, run_pv_model
+from src.engine.pv import PVSystemParams, run_pv_model
 from src.engine.weather import get_weather
 from src.web.config import get_settings
 from src.web.models import (
@@ -73,9 +73,7 @@ def _build_base_inputs(
     )
 
     if load_profile is not None:
-        load = load_curve_from_csv(load_profile.file_path, sim.tz).reindex(
-            pv.index, fill_value=0.0
-        )
+        load = load_curve_from_csv(load_profile.file_path, sim.tz).reindex(pv.index, fill_value=0.0)
     else:
         load = generate_synthetic_curve(pv.index, sim.annual_consumption_kwh or 0.0)
 
