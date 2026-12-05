@@ -220,3 +220,30 @@ def test_auth_enforced_when_api_key_set(
     assert client.get("/v1/weather", params=SITE).status_code == 401
     ok = client.get("/v1/weather", params=SITE, headers={"X-API-Key": "test-key"})
     assert ok.status_code == 200
+
+
+def test_invalid_timezone_is_422(client: TestClient) -> None:
+    """A typo'd tz is client input, not a server error (5xx would be wrong)."""
+    resp = client.get("/v1/weather", params={**SITE, "tz": "Not/AZone"})
+    assert resp.status_code == 422
+
+    resp = client.post(
+        "/v1/pv/production",
+        json={"location": {**SITE, "tz": "Rome/Italia"}, "arrays": ARRAYS},
+    )
+    assert resp.status_code == 422
+
+
+def test_production_extended_model_params_change_output(client: TestClient) -> None:
+    """gamma_pdc / racking_model / module_type must be client-configurable
+    (plan §5 universality) with defaults = legacy pv-sim behavior."""
+    base = {"location": SITE, "arrays": ARRAYS}
+    default = client.post("/v1/pv/production", json=base).json()
+
+    tuned = client.post("/v1/pv/production", json={**base, "models": {"gamma_pdc": -0.001}}).json()
+    assert tuned["annual_kwh"] != default["annual_kwh"]
+
+    glass = client.post(
+        "/v1/pv/production", json={**base, "models": {"module_type": "glass_glass"}}
+    ).json()
+    assert glass["annual_kwh"] != default["annual_kwh"]

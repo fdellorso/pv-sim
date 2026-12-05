@@ -27,6 +27,7 @@ from src.service.schemas import (
     ProductionRequest,
     ProductionResponse,
     SeriesPayload,
+    Timezone,
     WeatherResponse,
 )
 
@@ -96,7 +97,7 @@ def health() -> dict[str, str]:
 def weather(
     lat: Annotated[float, Query(ge=-90, le=90)],
     lon: Annotated[float, Query(ge=-180, le=180)],
-    tz: Annotated[str, Query()] = "UTC",
+    tz: Annotated[Timezone, Query()] = "UTC",
     year: Annotated[int, Query(ge=1900, le=2100)] = 2020,
     resolution: Literal["15min", "hourly"] | None = None,
 ) -> WeatherResponse:
@@ -146,6 +147,9 @@ def _production_result(req: ProductionRequest, *, allow_series: bool) -> Product
         temperature_model=req.models.temperature,
         aoi_model=req.models.aoi,
         spectral_model=req.models.spectral,
+        gamma_pdc=req.models.gamma_pdc,
+        racking_model=req.models.racking_model,
+        module_type=req.models.module_type,
     )
 
     try:

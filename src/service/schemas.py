@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+
+def _validate_timezone(value: str) -> str:
+    """Reject unknown IANA timezones at validation time (422, not 500)."""
+    try:
+        ZoneInfo(value)
+    except (KeyError, ValueError, OSError) as exc:
+        raise ValueError(f"unknown timezone: {value!r}") from exc
+    return value
+
+
+Timezone = Annotated[str, AfterValidator(_validate_timezone)]
 
 
 class Location(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
-    tz: str = "UTC"
+    tz: Timezone = "UTC"
 
 
 class ArraySpec(BaseModel):
@@ -25,6 +38,9 @@ class ModelSpec(BaseModel):
     temperature: str = "sapm"
     aoi: str = "no_loss"
     spectral: str = "no_loss"
+    gamma_pdc: float = -0.004
+    racking_model: str = "open_rack"
+    module_type: str = "glass_polymer"
 
 
 class OutputSpec(BaseModel):
