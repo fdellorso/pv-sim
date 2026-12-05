@@ -1,0 +1,26 @@
+# Lean image for the pvlib API service (Render).
+# Same proven build as the root Dockerfile, but only the code the service
+# needs and no system libraries (the service never imports weasyprint).
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    UV_VERSION=0.7.4
+
+RUN pip install --no-cache-dir uv==${UV_VERSION}
+
+WORKDIR /app
+
+# Dependency layer first: cached until pyproject/uv.lock change
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-install-project --no-dev
+
+# Project layer: only src/ (engine + service); README.md is referenced by
+# pyproject's `readme` and needed to build the project metadata
+COPY src ./src
+COPY README.md ./
+RUN uv sync --frozen --no-dev
+
+ENV PATH="/app/.venv/bin:$PATH"
+
+# Render injects $PORT; fall back to 8000 for local runs
+CMD ["sh", "-c", "uvicorn src.service.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -1,0 +1,14 @@
+# Render blueprint: deploy the pvlib API from the `pvlib-service` branch.
+services:
+  - type: web
+    name: pvlib-service
+    runtime: docker
+    plan: free
+    dockerfilePath: Dockerfile.service
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BATCH_MAX_SITES
+        value: "10"
+      # - key: API_KEY        # uncomment (or set in the dashboard) to
+      #   sync: false         # require the X-API-Key header
