@@ -247,3 +247,28 @@ def test_production_extended_model_params_change_output(client: TestClient) -> N
         "/v1/pv/production", json={**base, "models": {"module_type": "glass_glass"}}
     ).json()
     assert glass["annual_kwh"] != default["annual_kwh"]
+
+
+def test_production_rejects_too_many_arrays(client: TestClient) -> None:
+    """Each facade runs its own ModelChain: bound the per-site work on the
+    512 MB Render free instance (review: arrays had no upper limit)."""
+    arrays = [{"tilt": 30.0, "azimuth": 180.0, "power_kw": 1.0}] * 21
+    resp = client.post("/v1/pv/production", json={"location": SITE, "arrays": arrays})
+    assert resp.status_code == 422
+
+
+def test_batch_enforces_cumulative_array_budget(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sites × arrays per site must respect a batch-wide budget."""
+    monkeypatch.setenv("BATCH_ARRAY_BUDGET", "5")
+    site_arrays = [{"tilt": 30.0, "azimuth": 180.0, "power_kw": 2.0}] * 3
+
+    over = [{"location": {**SITE, "lat": 41.9 + i}, "arrays": site_arrays} for i in range(2)]
+    resp = client.post("/v1/pv/production:batch", json={"sites": over})
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "too_many_arrays"
+
+    under = [{"location": SITE, "arrays": site_arrays[:2]}]
+    resp = client.post("/v1/pv/production:batch", json={"sites": under})
+    assert resp.status_code == 200

@@ -19,6 +19,10 @@ def _validate_timezone(value: str) -> str:
 
 Timezone = Annotated[str, AfterValidator(_validate_timezone)]
 
+# Each facade runs its own pvlib ModelChain on the full-year series: bound the
+# per-site work so one request cannot exhaust the Render free instance (512 MB).
+MAX_ARRAYS_PER_SITE = 20
+
 
 class Location(BaseModel):
     lat: float = Field(ge=-90, le=90)
@@ -49,7 +53,7 @@ class OutputSpec(BaseModel):
 
 class ProductionRequest(BaseModel):
     location: Location
-    arrays: list[ArraySpec] = Field(min_length=1)
+    arrays: list[ArraySpec] = Field(min_length=1, max_length=MAX_ARRAYS_PER_SITE)
     inverter_power_kw: float | None = Field(default=None, gt=0)
     system_losses_pct: float = Field(default=14.0, ge=0, le=100)
     models: ModelSpec = Field(default_factory=ModelSpec)

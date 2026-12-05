@@ -48,6 +48,11 @@ Errori: `422` validazione, `401` API key errata, `400` `invalid_model` /
 | `PORT` | iniettato da Render | Porta HTTP (l'immagine usa `${PORT:-8000}`) |
 | `API_KEY` | vuota (auth disabilitata) | Se impostata, richiede l'header `X-API-Key` |
 | `BATCH_MAX_SITES` | `10` | Limite siti per chiamata batch |
+| `BATCH_ARRAY_BUDGET` | `50` | Budget cumulativo di `arrays` per chiamata batch |
+
+Limiti di lavoro (per proteggere l'istanza free 512 MB): massimo **20
+`arrays` per sito** (`422` oltre) e budget cumulativo batch
+`400 too_many_arrays` oltre `BATCH_ARRAY_BUDGET`.
 
 Stato: **nessun disco persistente** (Render free non ne ha). La cache PVGIS
 è in RAM (LRU 32 siti per processo): si svuota a ogni restart/spin-down, è

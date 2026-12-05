@@ -44,6 +44,10 @@ class TooManySites(Exception):
     """The batch request exceeds the configured site limit."""
 
 
+class TooManyArrays(Exception):
+    """The batch request exceeds the configured cumulative array budget."""
+
+
 app = FastAPI(
     title="pvlib-service",
     version="1.0.0",
@@ -65,6 +69,11 @@ def _invalid_model_handler(request: Request, exc: InvalidModel) -> JSONResponse:
 @app.exception_handler(TooManySites)
 def _too_many_sites_handler(request: Request, exc: TooManySites) -> JSONResponse:
     return JSONResponse(status_code=400, content={"code": "too_many_sites", "message": str(exc)})
+
+
+@app.exception_handler(TooManyArrays)
+def _too_many_arrays_handler(request: Request, exc: TooManyArrays) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"code": "too_many_arrays", "message": str(exc)})
 
 
 def _require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
@@ -203,5 +212,9 @@ def production_batch(req: BatchRequest) -> BatchResponse:
     limit = config.batch_max_sites()
     if len(req.sites) > limit:
         raise TooManySites(f"at most {limit} sites per request (got {len(req.sites)})")
+    budget = config.batch_array_budget()
+    total_arrays = sum(len(site.arrays) for site in req.sites)
+    if total_arrays > budget:
+        raise TooManyArrays(f"at most {budget} arrays per batch request (got {total_arrays})")
     results = [_production_result(site, allow_series=False) for site in req.sites]
     return BatchResponse(n_sites=len(results), results=results)

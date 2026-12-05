@@ -13,3 +13,8 @@ def api_key() -> str | None:
 def batch_max_sites() -> int:
     """Maximum number of sites accepted by the batch endpoint."""
     return int(os.getenv("BATCH_MAX_SITES", "10"))
+
+
+def batch_array_budget() -> int:
+    """Cumulative array budget across all sites of one batch request."""
+    return int(os.getenv("BATCH_ARRAY_BUDGET", "50"))
