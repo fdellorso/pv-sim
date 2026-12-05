@@ -49,12 +49,21 @@ Load curves (real CSV archives) live on the filesystem under
 The engine is a sequence of modules, each transforming data for the next:
 
 ```
-weather ──▶ pv_model ──▶ load_model ──▶ battery_model ──▶ economic_model
+weather ──▶ pv ──▶ load_model ──▶ battery_model ──▶ economic_model
 ```
 
-- `weather`: fetch PVGIS-SARAH3 TMY via pvlib, resample to 15 minutes.
-- `pv_model`: `pvlib.ModelChain`, tilt/azimuth, inverter clipping, per-year
-  panel degradation, configurable system losses.
+- `weather` (package): `WeatherProvider` protocol with the default
+  `PvgisTmyProvider` — PVGIS-SARAH3 TMY fetched via pvlib, LRU-cached per
+  site (size configurable by the caller), resampled to 15 minutes; the raw
+  cached frame is never mutated in place.
+- `pv` (package): `pvlib.ModelChain` per facade (`run_pv_arrays` with
+  multi-facade `arrays[]` and common inverter clipping), configurable system
+  losses and pvlib model choices (`PVModelOptions`: temperature/AOI/spectral
+  models, `gamma_pdc`, racking, module type), energy aggregations
+  (`annual_kwh`, `monthly_kwh`), and the optional `HttpPvSource` — when
+  `PVLIB_ENDPOINT` is set, the worker fetches the year-1 series from the
+  pvlib HTTP service instead of computing locally (see `README.service.md`
+  on the `pvlib-service` branch).
 - `load_model`: real CSV curve or synthetic curve derived from an archived
   similar profile, scaled to annual consumption.
 - `battery_model`: C-rate-constrained charge/discharge, round-trip efficiency,
