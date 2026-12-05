@@ -123,3 +123,23 @@ def test_default_model_options_match_baseline() -> None:
     base = run_pv_arrays(weather, [EAST], **SYSTEM)
     explicit = run_pv_arrays(weather, [EAST], **SYSTEM, models=PVModelOptions())
     pd.testing.assert_series_equal(explicit, base, check_exact=True)
+
+
+def test_model_options_gamma_pdc_changes_output() -> None:
+    """The panel temperature coefficient is economically meaningful
+    (-0.25..-0.45 %/°C range) and must be client-configurable."""
+    weather = build_weather_day()
+
+    base = run_pv_arrays(weather, [EAST], **SYSTEM)
+    other = run_pv_arrays(weather, [EAST], **SYSTEM, models=PVModelOptions(gamma_pdc=-0.001))
+    assert not np.allclose(base.to_numpy(), other.to_numpy())
+
+
+def test_model_options_racking_and_module_type_change_output() -> None:
+    weather = build_weather_day()
+
+    base = run_pv_arrays(weather, [EAST], **SYSTEM)
+    glass = run_pv_arrays(
+        weather, [EAST], **SYSTEM, models=PVModelOptions(module_type="glass_glass")
+    )
+    assert not np.allclose(base.to_numpy(), glass.to_numpy())

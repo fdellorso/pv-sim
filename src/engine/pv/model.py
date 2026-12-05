@@ -29,6 +29,9 @@ class PVModelOptions:
     temperature_model: str = "sapm"
     aoi_model: str = "no_loss"
     spectral_model: str = "no_loss"
+    gamma_pdc: float = -0.004
+    racking_model: str = "open_rack"
+    module_type: str = "glass_polymer"
 
 
 @dataclass(frozen=True)
@@ -58,10 +61,10 @@ def _run_array_chain(
     system = PVSystem(
         surface_tilt=cast(int, array.tilt),
         surface_azimuth=cast(int, array.azimuth),
-        module_parameters={"pdc0": array.power_kw * 1000, "gamma_pdc": -0.004},
+        module_parameters={"pdc0": array.power_kw * 1000, "gamma_pdc": models.gamma_pdc},
         inverter_parameters={"pdc0": array.power_kw * 1000},
-        racking_model="open_rack",
-        module_type="glass_polymer",
+        racking_model=models.racking_model,
+        module_type=models.module_type,
     )
     model_chain = ModelChain(
         system,
