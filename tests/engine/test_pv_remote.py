@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import httpx
 import pandas as pd
+import pvlib.iotools
 import pytest
 
 from src.engine.pv import PVSystemParams, remote
+from src.engine.weather import clear_weather_cache, get_weather
 
 PARAMS = PVSystemParams(
     lat=41.9,
@@ -96,6 +98,55 @@ def test_http_source_maps_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(remote.PvSourceError):
         remote.HttpPvSource("https://svc.example").compute_series(PARAMS)
+
+
+def test_full_year_index_equals_local_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remote index must equal the local engine index (labels AND instants).
+
+    The service returns a fixed-offset ISO start (+01:00): without converting
+    to the site timezone, summer timestamps keep +01:00 labels while the local
+    engine labels them +02:00 — charts plot ``index.hour`` and would shift by
+    one hour in PVLIB_ENDPOINT mode.
+    """
+
+    def _fake_get(lat: float, lon: float) -> tuple[pd.DataFrame, dict]:
+        hourly = pd.DataFrame(
+            {
+                "temp_air": [15.0] * 8760,
+                "ghi": [100.0] * 8760,
+                "dni": [50.0] * 8760,
+                "dhi": [30.0] * 8760,
+            },
+            index=pd.date_range("2000-01-01", periods=8760, freq="1h"),
+        )
+        return hourly, {"meta": {}}
+
+    monkeypatch.setattr(pvlib.iotools, "get_pvgis_tmy", _fake_get)
+    clear_weather_cache()
+
+    local = get_weather(PARAMS.lat, PARAMS.lon, PARAMS.tz)
+    assert len(local) == 35037  # full year at 15 min (4*8760-3)
+
+    body = {
+        "annual_kwh": 0.0,
+        "monthly_kwh": [0.0] * 12,
+        "series": {
+            "resolution_minutes": 15,
+            "start": "2020-01-01T00:00:00+01:00",
+            "columns": {"kw": [0.0] * len(local)},
+        },
+    }
+
+    def _fake_post(url: str, **kwargs: object) -> httpx.Response:
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(remote.httpx, "post", _fake_post)
+    remote_series = remote.HttpPvSource("https://svc.example").compute_series(PARAMS)
+
+    assert remote_series.index.equals(local.index)
+    # summer local labels must be +02:00 (CEST), not the fixed +01:00
+    summer = pd.Timestamp("2020-07-15 12:00", tz="Europe/Rome")
+    assert remote_series.index[remote_series.index.get_loc(summer)].hour == 12
 
 
 def cast_payload(value: object) -> dict[str, object]:

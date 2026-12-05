@@ -53,7 +53,10 @@ class HttpPvSource:
             columns = series["columns"]
             kw = [float(v) for v in columns["kw"]]
             minutes = int(series["resolution_minutes"])
-            start = pd.Timestamp(series["start"])
+            # the service serializes a fixed-offset ISO instant (+01:00);
+            # convert to the site timezone so DST labels match the local engine
+            # (charts plot index.hour and would otherwise shift by one hour)
+            start = pd.Timestamp(series["start"]).tz_convert(params.tz)
         except PvSourceError:
             raise
         except httpx.HTTPError as exc:
