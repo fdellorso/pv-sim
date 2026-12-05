@@ -65,6 +65,14 @@ class BatchRequest(BaseModel):
     sites: list[ProductionRequest] = Field(min_length=1)
 
 
+class BatchSiteError(BaseModel):
+    """A site that failed inside an otherwise valid batch request."""
+
+    site_index: int
+    code: str
+    message: str
+
+
 class SeriesPayload(BaseModel):
     resolution_minutes: int
     start: str
@@ -93,3 +101,4 @@ class WeatherResponse(BaseModel):
 class BatchResponse(BaseModel):
     n_sites: int
     results: list[ProductionResponse]
+    errors: list[BatchSiteError] = Field(default_factory=list)

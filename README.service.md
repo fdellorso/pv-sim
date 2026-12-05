@@ -49,10 +49,36 @@ Errori: `422` validazione, `401` API key errata, `400` `invalid_model` /
 | `API_KEY` | vuota (auth disabilitata) | Se impostata, richiede l'header `X-API-Key` |
 | `BATCH_MAX_SITES` | `10` | Limite siti per chiamata batch |
 | `BATCH_ARRAY_BUDGET` | `50` | Budget cumulativo di `arrays` per chiamata batch |
+| `PVGIS_CACHE_SIZE` | `32` | Siti in cache nella cache LRU PVGIS (in RAM) |
+
+Tutti i valori numerici sono validati **all'avvio**: un valore non valido
+fa fallire il boot con un messaggio chiaro (invece di 500 per richiesta).
 
 Limiti di lavoro (per proteggere l'istanza free 512 MB): massimo **20
 `arrays` per sito** (`422` oltre) e budget cumulativo batch
 `400 too_many_arrays` oltre `BATCH_ARRAY_BUDGET`.
+
+### Errori
+
+Tutti gli errori rispondono in stile RFC-7807 con
+`Content-Type: application/problem+json` e corpo
+`{"type", "title", "status", "code", "detail"}`:
+
+| Status | `code` |
+|---|---|
+| 422 | `validation_error` (campi/tz/limiti non validi) |
+| 401 | `unauthorized` (API key mancante/sbagliata) |
+| 400 | `invalid_model`, `too_many_sites`, `too_many_arrays` |
+| 502 | `pvgis_unavailable` |
+
+### Batch parziale
+
+`POST /v1/pv/production:batch` restituisce **sempre 200** se la richiesta è
+valida a livello di schema: i siti riusciti sono in `results`, quelli falliti
+in `errors` (`{site_index, code, message}`) — un candidato fuori copertura o
+con modello invalido non fa fallire l'intero batch. Se PVGIS è irraggiungibile
+il batch si interrompe al primo fallimento: un solo tentativo di fetch, tutti
+i siti restanti in `errors` come `pvgis_unavailable`.
 
 Stato: **nessun disco persistente** (Render free non ne ha). La cache PVGIS
 è in RAM (LRU 32 siti per processo): si svuota a ogni restart/spin-down, è

@@ -272,3 +272,95 @@ def test_batch_enforces_cumulative_array_budget(
     under = [{"location": SITE, "arrays": site_arrays[:2]}]
     resp = client.post("/v1/pv/production:batch", json={"sites": under})
     assert resp.status_code == 200
+
+
+def test_batch_partial_results_per_site(client: TestClient) -> None:
+    """Option A: successes land in `results`, failures in `errors` with the
+    site index — one bad candidate must not kill a roof-search batch."""
+    sites = [
+        {"location": SITE, "arrays": ARRAYS},
+        {"location": SITE, "arrays": ARRAYS, "models": {"aoi": "not-a-real-model"}},
+        {"location": {**SITE, "lat": 42.9}, "arrays": ARRAYS},
+    ]
+    resp = client.post("/v1/pv/production:batch", json={"sites": sites})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["n_sites"] == 3
+    assert len(body["results"]) == 2
+    assert len(body["errors"]) == 1
+    assert body["errors"][0]["site_index"] == 1
+    assert body["errors"][0]["code"] == "invalid_model"
+
+
+def test_batch_pvgis_down_short_circuits_after_first_fetch(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All sites share the weather source: one dead fetch fails the whole
+    batch without N attempts against a down PVGIS."""
+    calls = {"n": 0}
+
+    def _boom(lat: float, lon: float) -> tuple[pd.DataFrame, dict]:
+        calls["n"] += 1
+        raise ConnectionError("PVGIS down")
+
+    monkeypatch.setattr(pvlib.iotools, "get_pvgis_tmy", _boom)
+
+    sites = [{"location": SITE, "arrays": ARRAYS} for _ in range(3)]
+    resp = client.post("/v1/pv/production:batch", json={"sites": sites})
+    body = resp.json()
+
+    assert resp.status_code == 200
+    assert body["results"] == []
+    assert len(body["errors"]) == 3
+    assert all(e["code"] == "pvgis_unavailable" for e in body["errors"])
+    assert calls["n"] == 1
+
+
+def test_errors_use_problem_json_shape(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """All error responses share one RFC-7807-ish shape and media type."""
+    resp = client.get("/v1/weather", params={"lat": 999.0, "lon": 12.5})
+    assert resp.status_code == 422
+    assert resp.headers["content-type"].startswith("application/problem+json")
+    body = resp.json()
+    assert body["code"] == "validation_error"
+    assert body["status"] == 422
+
+    monkeypatch.setenv("API_KEY", "test-key")
+    resp = client.get("/v1/weather", params=SITE)
+    assert resp.status_code == 401
+    assert resp.headers["content-type"].startswith("application/problem+json")
+    assert resp.json()["code"] == "unauthorized"
+
+    monkeypatch.delenv("API_KEY")
+
+    def _boom(lat: float, lon: float) -> tuple[pd.DataFrame, dict]:
+        raise ConnectionError("PVGIS down")
+
+    monkeypatch.setattr(pvlib.iotools, "get_pvgis_tmy", _boom)
+    resp = client.get("/v1/weather", params=SITE)
+    assert resp.status_code == 502
+    assert resp.headers["content-type"].startswith("application/problem+json")
+    assert resp.json()["code"] == "pvgis_unavailable"
+
+
+def test_invalid_config_fails_at_startup() -> None:
+    """Misconfiguration must fail fast at boot, not as per-request 500s."""
+    import os
+
+    from src.service.main import app
+
+    os.environ["BATCH_MAX_SITES"] = "not-a-number"
+    try:
+        with pytest.raises(RuntimeError, match="BATCH_MAX_SITES"):
+            with TestClient(app):
+                pass
+    finally:
+        del os.environ["BATCH_MAX_SITES"]
+
+
+def test_pvgis_cache_size_configures_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PVGIS_CACHE_SIZE flows from env into the service's provider (plan §7.4)."""
+    from src.service import main
+
+    monkeypatch.setenv("PVGIS_CACHE_SIZE", "2")
+    assert main._build_provider().cache_maxsize == 2

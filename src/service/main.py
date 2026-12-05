@@ -11,10 +11,13 @@ Authentication is optional: set ``API_KEY`` to require ``X-API-Key``.
 
 from __future__ import annotations
 
+import hmac
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal, cast
 
 import pandas as pd
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from src.engine.pv import PVArray, PVModelOptions, annual_kwh, monthly_kwh, run_pv_arrays
@@ -23,6 +26,7 @@ from src.service import config
 from src.service.schemas import (
     BatchRequest,
     BatchResponse,
+    BatchSiteError,
     Location,
     ProductionRequest,
     ProductionResponse,
@@ -48,37 +52,78 @@ class TooManyArrays(Exception):
     """The batch request exceeds the configured cumulative array budget."""
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Validate configuration at startup: fail fast on misconfiguration."""
+    config.validate()
+    yield
+
+
+def _build_provider() -> PvgisTmyProvider:
+    return PvgisTmyProvider(max_cache=config.pvgis_cache_size())
+
+
 app = FastAPI(
     title="pvlib-service",
     version="1.0.0",
     description="Generic pvlib PV production and TMY weather API.",
+    lifespan=lifespan,
 )
-app.state.provider = PvgisTmyProvider()
+app.state.provider = _build_provider()
+
+
+def _problem(status: int, code: str, title: str, detail: object = None) -> JSONResponse:
+    """Uniform RFC-7807-ish error body for every error path."""
+    body: dict[str, object] = {
+        "type": "about:blank",
+        "title": title,
+        "status": status,
+        "code": code,
+    }
+    if detail is not None:
+        body["detail"] = detail
+    return JSONResponse(status_code=status, content=body, media_type="application/problem+json")
 
 
 @app.exception_handler(PvgisUnavailable)
 def _pvgis_unavailable_handler(request: Request, exc: PvgisUnavailable) -> JSONResponse:
-    return JSONResponse(status_code=502, content={"code": "pvgis_unavailable", "message": str(exc)})
+    return _problem(502, "pvgis_unavailable", "Weather source unavailable", str(exc))
 
 
 @app.exception_handler(InvalidModel)
 def _invalid_model_handler(request: Request, exc: InvalidModel) -> JSONResponse:
-    return JSONResponse(status_code=400, content={"code": "invalid_model", "message": str(exc)})
+    return _problem(400, "invalid_model", "Invalid pvlib model", str(exc))
 
 
 @app.exception_handler(TooManySites)
 def _too_many_sites_handler(request: Request, exc: TooManySites) -> JSONResponse:
-    return JSONResponse(status_code=400, content={"code": "too_many_sites", "message": str(exc)})
+    return _problem(400, "too_many_sites", "Too many sites", str(exc))
 
 
 @app.exception_handler(TooManyArrays)
 def _too_many_arrays_handler(request: Request, exc: TooManyArrays) -> JSONResponse:
-    return JSONResponse(status_code=400, content={"code": "too_many_arrays", "message": str(exc)})
+    return _problem(400, "too_many_arrays", "Too many arrays", str(exc))
+
+
+@app.exception_handler(RequestValidationError)
+def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    detail = [
+        {k: v for k, v in err.items() if k in ("type", "loc", "msg", "input")}
+        for err in exc.errors()
+    ]
+    return _problem(422, "validation_error", "Request validation failed", detail)
+
+
+@app.exception_handler(HTTPException)
+def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    if exc.status_code == 401:
+        return _problem(401, "unauthorized", "Unauthorized", str(exc.detail))
+    return _problem(exc.status_code, "http_error", "HTTP error", str(exc.detail))
 
 
 def _require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
     expected = config.api_key()
-    if expected is not None and x_api_key != expected:
+    if expected is not None and not hmac.compare_digest(x_api_key or "", expected):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
@@ -216,5 +261,26 @@ def production_batch(req: BatchRequest) -> BatchResponse:
     total_arrays = sum(len(site.arrays) for site in req.sites)
     if total_arrays > budget:
         raise TooManyArrays(f"at most {budget} arrays per batch request (got {total_arrays})")
-    results = [_production_result(site, allow_series=False) for site in req.sites]
-    return BatchResponse(n_sites=len(results), results=results)
+
+    results: list[ProductionResponse] = []
+    errors: list[BatchSiteError] = []
+    for index, site in enumerate(req.sites):
+        try:
+            results.append(_production_result(site, allow_series=False))
+        except PvgisUnavailable as exc:
+            # all sites share the weather source: one dead fetch fails the batch
+            errors.append(
+                BatchSiteError(site_index=index, code="pvgis_unavailable", message=str(exc))
+            )
+            for rest in range(index + 1, len(req.sites)):
+                errors.append(
+                    BatchSiteError(
+                        site_index=rest,
+                        code="pvgis_unavailable",
+                        message="not attempted: weather source unavailable",
+                    )
+                )
+            break
+        except InvalidModel as exc:
+            errors.append(BatchSiteError(site_index=index, code="invalid_model", message=str(exc)))
+    return BatchResponse(n_sites=len(req.sites), results=results, errors=errors)
