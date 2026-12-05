@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 from golden_fixtures import build_weather_day
 
-from src.engine.pv import PVArray, PVSystemParams, run_pv_arrays, run_pv_model
+from src.engine.pv import PVArray, PVModelOptions, PVSystemParams, run_pv_arrays, run_pv_model
 
 SYSTEM = {
     "lat": 41.9,
@@ -106,3 +107,19 @@ def test_empty_arrays_is_rejected() -> None:
     weather = build_weather_day()
     with pytest.raises(ValueError):
         run_pv_arrays(weather, [], **SYSTEM)
+
+
+def test_model_options_change_the_pvlib_models() -> None:
+    weather = build_weather_day()
+
+    base = run_pv_arrays(weather, [EAST], **SYSTEM)
+    with_aoi = run_pv_arrays(weather, [EAST], **SYSTEM, models=PVModelOptions(aoi_model="ashrae"))
+    assert not np.allclose(base.to_numpy(), with_aoi.to_numpy())
+
+
+def test_default_model_options_match_baseline() -> None:
+    weather = build_weather_day()
+
+    base = run_pv_arrays(weather, [EAST], **SYSTEM)
+    explicit = run_pv_arrays(weather, [EAST], **SYSTEM, models=PVModelOptions())
+    pd.testing.assert_series_equal(explicit, base, check_exact=True)

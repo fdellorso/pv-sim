@@ -23,6 +23,15 @@ class PVArray:
 
 
 @dataclass(frozen=True)
+class PVModelOptions:
+    """pvlib model choices, defaulting to the historical pv-sim behavior."""
+
+    temperature_model: str = "sapm"
+    aoi_model: str = "no_loss"
+    spectral_model: str = "no_loss"
+
+
+@dataclass(frozen=True)
 class PVSystemParams:
     lat: float
     lon: float
@@ -36,7 +45,13 @@ class PVSystemParams:
 
 
 def _run_array_chain(
-    weather: pd.DataFrame, array: PVArray, *, lat: float, lon: float, tz: str
+    weather: pd.DataFrame,
+    array: PVArray,
+    *,
+    lat: float,
+    lon: float,
+    tz: str,
+    models: PVModelOptions,
 ) -> pd.Series:
     """Run the pvlib ModelChain for one facade; AC power in kW."""
     location = Location(lat, lon, tz=tz)
@@ -51,9 +66,9 @@ def _run_array_chain(
     model_chain = ModelChain(
         system,
         location,
-        aoi_model="no_loss",
-        spectral_model="no_loss",
-        temperature_model="sapm",
+        aoi_model=models.aoi_model,
+        spectral_model=models.spectral_model,
+        temperature_model=models.temperature_model,
     )
     model_chain.run_model(weather)
     return cast(pd.Series, model_chain.results.ac).fillna(0) / 1000
@@ -68,6 +83,7 @@ def run_pv_arrays(
     tz: str,
     inverter_power_kw: float,
     system_losses_pct: float = 14.0,
+    models: PVModelOptions | None = None,
 ) -> pd.Series:
     """AC power for a multi-facade system in kW (same index as ``weather``).
 
@@ -79,7 +95,10 @@ def run_pv_arrays(
     if not arrays:
         raise ValueError("at least one array is required")
 
-    contributions = [_run_array_chain(weather, a, lat=lat, lon=lon, tz=tz) for a in arrays]
+    choices = models if models is not None else PVModelOptions()
+    contributions = [
+        _run_array_chain(weather, a, lat=lat, lon=lon, tz=tz, models=choices) for a in arrays
+    ]
     combined = contributions[0]
     for extra in contributions[1:]:
         combined = combined + extra
