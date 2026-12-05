@@ -44,3 +44,8 @@ class PvgisTmyProvider:
     def cache_clear(self) -> None:
         """Drop all cached PVGIS fetches (used by tests and operations)."""
         self._fetch.cache_clear()
+
+    @property
+    def cache_maxsize(self) -> int:
+        """Maximum number of sites held in the fetch cache."""
+        return int(cast(int, self._fetch.cache_info().maxsize))

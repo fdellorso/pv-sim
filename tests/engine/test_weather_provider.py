@@ -71,6 +71,12 @@ def test_provider_fetches_pvgis_once_per_site(fake_network: dict[str, object]) -
     assert fake_network["calls"] == 1
 
 
+def test_provider_cache_size_is_configurable() -> None:
+    """The service wires PVGIS_CACHE_SIZE into the provider (review finding)."""
+    assert PvgisTmyProvider(max_cache=2).cache_maxsize == 2
+    assert PvgisTmyProvider().cache_maxsize == 32
+
+
 def test_module_get_weather_uses_default_provider(fake_network: dict[str, object]) -> None:
     df = get_weather(41.9, 12.5, "Europe/Rome", year=2021)
     index = cast(pd.DatetimeIndex, df.index)

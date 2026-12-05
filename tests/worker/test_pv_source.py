@@ -55,11 +55,22 @@ def fake_pvgis(monkeypatch: pytest.MonkeyPatch) -> None:
     weather.clear_weather_cache()
 
 
+@pytest.fixture(autouse=True)
+def _clear_settings_cache():
+    """Isolate get_settings from environment changes in every test.
+
+    Clearing before and after each test prevents cached settings from
+    leaking between tests when an assertion fails mid-test.
+    """
+    jobs.get_settings.cache_clear()
+    yield
+    jobs.get_settings.cache_clear()
+
+
 def test_local_source_when_endpoint_unset(
     monkeypatch: pytest.MonkeyPatch, fake_pvgis: None
 ) -> None:
     monkeypatch.setenv("PVLIB_ENDPOINT", "")
-    jobs.get_settings.cache_clear()
 
     series = jobs._build_pv_series(_sim())
 
@@ -68,12 +79,9 @@ def test_local_source_when_endpoint_unset(
     assert index.freq == "15min"
     assert str(index.tz) == "Europe/Rome"
 
-    jobs.get_settings.cache_clear()
-
 
 def test_remote_source_when_endpoint_set(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PVLIB_ENDPOINT", "https://svc.example")
-    jobs.get_settings.cache_clear()
 
     def _fake_post(url: str, **kwargs: object) -> httpx.Response:
         return httpx.Response(200, json=SERVICE_BODY, request=httpx.Request("POST", url))
@@ -83,12 +91,9 @@ def test_remote_source_when_endpoint_set(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert series.to_list() == [0.0, 1.0, 2.0, 3.0]
 
-    jobs.get_settings.cache_clear()
-
 
 def test_remote_failure_yields_user_friendly_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PVLIB_ENDPOINT", "https://svc.example")
-    jobs.get_settings.cache_clear()
 
     def _boom(url: str, **kwargs: object) -> httpx.Response:
         raise httpx.ConnectError("refused")
@@ -97,5 +102,3 @@ def test_remote_failure_yields_user_friendly_error(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(RuntimeError, match="Servizio di calcolo FV non disponibile"):
         jobs._build_pv_series(_sim())
-
-    jobs.get_settings.cache_clear()
