@@ -18,7 +18,7 @@ from src.engine.battery_model import BatteryParams
 from src.engine.economic_model import EconomicParams, EconomicResult, run_economics
 from src.engine.load_model import generate_synthetic_curve, load_curve_from_csv
 from src.engine.optimizer import ScenarioResult, sweep_capacities
-from src.engine.pv import PVSystemParams, run_pv_model
+from src.engine.pv import HttpPvSource, PvSourceError, PVSystemParams, run_pv_model
 from src.engine.weather import get_weather
 from src.web.config import get_settings
 from src.web.models import (
@@ -34,6 +34,9 @@ DT_HOURS = 0.25
 logger = logging.getLogger(__name__)
 
 _PVGIS_ERROR = "Meteo PVGIS non disponibile: verificare la connessione di rete e riprovare"
+_REMOTE_PV_ERROR = (
+    "Servizio di calcolo FV non disponibile: verificare l'endpoint remoto e riprovare"
+)
 
 
 @dataclass
@@ -52,25 +55,41 @@ def _fetch_weather(lat: float, lon: float, tz: str) -> pd.DataFrame:
         raise RuntimeError(_PVGIS_ERROR) from exc
 
 
+def _build_pv_series(sim: Simulation) -> pd.Series:
+    """Year-1 PV series: local engine by default, remote service if configured.
+
+    ``PVLIB_ENDPOINT`` selects the source; the remote path fetches the same
+    series from the pvlib service so both deployments share one calculation.
+    """
+    params = PVSystemParams(
+        lat=sim.lat,
+        lon=sim.lon,
+        tz=sim.tz,
+        power_kw=sim.pv_power_kw,
+        tilt=sim.tilt,
+        azimuth=sim.azimuth,
+        inverter_power_kw=sim.inverter_power_kw,
+        system_losses_pct=sim.system_losses_pct,
+    )
+    settings = get_settings()
+    if settings.pvlib_endpoint:
+        source = HttpPvSource(settings.pvlib_endpoint, api_key=settings.pvlib_api_key or None)
+        try:
+            return source.compute_series(params)
+        except PvSourceError as exc:
+            logger.warning("Remote PV service failed for (%s, %s): %s", sim.lat, sim.lon, exc)
+            raise RuntimeError(_REMOTE_PV_ERROR) from exc
+
+    weather = _fetch_weather(sim.lat, sim.lon, sim.tz)
+    return run_pv_model(weather, params)
+
+
 def _build_base_inputs(
     sim: Simulation,
     load_profile: LoadProfile | None,
 ) -> tuple[pd.Series, pd.Series, EconomicParams, BatteryParams]:
     """Build the year-1 PV/load series and the base economic/battery params."""
-    weather = _fetch_weather(sim.lat, sim.lon, sim.tz)
-    pv = run_pv_model(
-        weather,
-        PVSystemParams(
-            lat=sim.lat,
-            lon=sim.lon,
-            tz=sim.tz,
-            power_kw=sim.pv_power_kw,
-            tilt=sim.tilt,
-            azimuth=sim.azimuth,
-            inverter_power_kw=sim.inverter_power_kw,
-            system_losses_pct=sim.system_losses_pct,
-        ),
-    )
+    pv = _build_pv_series(sim)
 
     if load_profile is not None:
         load = load_curve_from_csv(load_profile.file_path, sim.tz).reindex(pv.index, fill_value=0.0)

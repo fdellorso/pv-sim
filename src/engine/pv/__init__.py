@@ -10,11 +10,14 @@ from src.engine.pv.model import (
     run_pv_arrays,
     run_pv_model,
 )
+from src.engine.pv.remote import HttpPvSource, PvSourceError
 
 __all__ = [
     "PVArray",
     "PVModelOptions",
     "PVSystemParams",
+    "HttpPvSource",
+    "PvSourceError",
     "annual_kwh",
     "monthly_kwh",
     "run_pv_arrays",

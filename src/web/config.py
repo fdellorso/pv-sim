@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     load_profiles_dir: str = "/data/load_profiles"
     simulation_data_dir: str = "/data/simulation_data"
 
+    # pvlib remote service (empty = compute locally with the engine library)
+    pvlib_endpoint: str = ""
+    pvlib_api_key: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:
